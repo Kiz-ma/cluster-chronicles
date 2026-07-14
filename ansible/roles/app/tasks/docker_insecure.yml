@@ -1,0 +1,5 @@
+- name: Configure Docker insecure registry
+  ansible.builtin.copy:
+    dest: /etc/docker/daemon.json
+    content: '{"insecure-registries": ["192.168.56.15:5000"]}'
+  notify: Restart Docker

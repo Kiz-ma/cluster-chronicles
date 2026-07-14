@@ -1,0 +1,12 @@
+[Unit]
+Description=My Python App Server
+After=network.target
+
+[Service]
+User=devops
+WorkingDirectory=/home/devops
+ExecStart=/usr/bin/python3 -m http.server 5000 --bind 0.0.0.0
+Restart=always
+
+[Install]
+WantedBy=multi-user.target

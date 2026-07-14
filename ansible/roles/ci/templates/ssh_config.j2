@@ -1,0 +1,9 @@
+Host 192.168.56.*
+    User devops
+    IdentityFile /var/lib/jenkins/.ssh/id_ed25519
+    StrictHostKeyChecking no
+
+Host gitea.kood.tech
+    User git
+    IdentityFile /var/lib/jenkins/.ssh/JenkinsKey
+    StrictHostKeyChecking no

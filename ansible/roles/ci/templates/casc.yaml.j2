@@ -1,0 +1,52 @@
+jenkins:
+  systemMessage: "Jenkins configured automatically by Ansible JCasC"
+  numExecutors: 2
+  scmCheckoutRetryCount: 2
+  mode: NORMAL
+  securityRealm:
+    local:
+      allowsSignup: false
+      users:
+        - id: "admin"
+          password: "admin"
+  authorizationStrategy:
+    loggedInUsersCanDoAnything:
+      allowAnonymousRead: false
+
+credentials:
+  system:
+    domainCredentials:
+      - credentials:
+          - basicSSHUserPrivateKey:
+              scope: GLOBAL
+              id: "gitea-ssh-key"
+              username: "git"
+              description: "Gitea SSH Key"
+              privateKeySource:
+                directEntry:
+                  privateKey: |
+{% for line in lookup('file', '/vagrant/keys/JenkinsKey').splitlines() %}
+                    {{ line }}
+{% endfor %}
+
+jobs:
+  - script: |
+      pipelineJob('infrastructure-pipeline') {
+          description('Automated deployment pipeline')
+          definition {
+              cpsScm {
+                  scm {
+                      git {
+                          remote {
+                              url('git@gitea.kood.tech:kenetjets/automation-alchemy.git')
+                              credentials('gitea-ssh-key')
+                          }
+                          branch('*/main')
+                      }
+                  }
+                  scriptPath('Jenkinsfile')
+                  lightweight(true)
+              }
+          }
+      }
+      queue('infrastructure-pipeline')

@@ -1,0 +1,35 @@
+# Force IPv4 only since we disabled IPv6
+AddressFamily inet
+
+HostKey /etc/ssh/ssh_host_rsa_key
+HostKey /etc/ssh/ssh_host_ecdsa_key
+HostKey /etc/ssh/ssh_host_ed25519_key
+
+AllowUsers devops vagrant@127.0.0.1 vagrant@10.0.2.2
+DenyUsers root
+
+# Authentication
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PubkeyAuthentication yes
+
+# Security Policies
+PermitRootLogin no
+X11Forwarding no
+MaxAuthTries 3
+UsePAM yes
+
+# Logging
+SyslogFacility AUTHPRIV
+LogLevel INFO
+
+# Subsystem
+Subsystem sftp /usr/lib/openssh/sftp-server
+UseDNS no
+
+# Block root login attempts
+Match User root
+    AuthenticationMethods publickey
+    PubkeyAuthentication no
+    PasswordAuthentication no
+    KbdInteractiveAuthentication no

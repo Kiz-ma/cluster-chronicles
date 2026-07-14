@@ -1,0 +1,38 @@
+input {
+  beats {
+    port => 5044
+  }
+}
+
+filter {
+  if [message] =~ /ERROR/ or [message] =~ /Exception/ {
+    mutate {
+      add_tag => ["alert"]
+    }
+  }
+  
+  if [log][file][path] =~ /docker/ or [container][id] {
+    mutate {
+      add_field => { "log_type" => "docker" }
+    }
+  } else if [log][file][path] =~ /app/ {
+    mutate {
+      add_field => { "log_type" => "application" }
+    }
+    json {
+      source => "message"
+      target => "parsed_json"
+    }
+  } else {
+    mutate {
+      add_field => { "log_type" => "system" }
+    }
+  }
+}
+
+output {
+  elasticsearch {
+    hosts => ["http://localhost:9200"]
+    index => "%{[@metadata][beat]}-%{[@metadata][version]}-%{+YYYY.MM.dd}"
+  }
+}

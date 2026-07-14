@@ -1,0 +1,178 @@
+---
+# Prometheus & Grafana Setup
+- name: Install Prometheus
+  ansible.builtin.apt:
+    name: prometheus
+    state: present
+
+- name: Allow Logstash (5044) from internal network
+  community.general.ufw:
+    rule: allow
+    port: '5044'
+    src: '192.168.56.0/24'
+
+- name: Allow Monitoring Web UIs
+  community.general.ufw:
+    rule: allow
+    port: '{{ item }}'
+  loop:
+    - '9090' # Prometheus
+    - '3000' # Grafana
+    - '5601' # Kibana
+
+- name: Copy Prometheus configuration
+  ansible.builtin.template:
+    src: prometheus.yml.j2
+    dest: /etc/prometheus/prometheus.yml
+  notify: Restart Prometheus
+
+- name: Copy Prometheus Alert Rules
+  ansible.builtin.copy:
+    src: alert_rules.yml
+    dest: /etc/prometheus/alert_rules.yml
+  notify: Restart Prometheus
+
+- name: Start and enable Prometheus
+  ansible.builtin.service:
+    name: prometheus
+    state: started
+    enabled: yes
+
+- name: Include Alertmanager setup
+  ansible.builtin.include_tasks: alertmanager.yml
+
+- name: Include Elasticsearch Exporter setup
+  ansible.builtin.include_tasks: elasticsearch_exporter.yml
+
+- name: Add Grafana APT key
+  ansible.builtin.apt_key:
+    url: https://apt.grafana.com/gpg.key
+    state: present
+
+- name: Add Grafana APT repository
+  ansible.builtin.apt_repository:
+    repo: "deb https://apt.grafana.com stable main"
+    state: present
+    update_cache: yes
+
+- name: Install Grafana
+  ansible.builtin.apt:
+    name: grafana
+    state: present
+
+- name: Configure Grafana Provisioning (Datasources and Dashboards)
+  ansible.builtin.copy:
+    src: grafana_provisioning/
+    dest: /etc/grafana/provisioning/
+  notify: Restart Grafana
+
+- name: Create Grafana dashboards directory
+  ansible.builtin.file:
+    path: /var/lib/grafana/dashboards
+    state: directory
+
+- name: Copy Grafana Dashboards
+  ansible.builtin.copy:
+    src: grafana_dashboards/
+    dest: /var/lib/grafana/dashboards/
+  notify: Restart Grafana
+
+- name: Start and enable Grafana
+  ansible.builtin.service:
+    name: grafana-server
+    state: started
+    enabled: yes
+
+# ELK Stack Setup
+- name: Add Elastic APT Key
+  ansible.builtin.apt_key:
+    url: https://artifacts.elastic.co/GPG-KEY-elasticsearch
+    state: present
+
+- name: Add Elastic APT Repository
+  ansible.builtin.apt_repository:
+    repo: "deb https://artifacts.elastic.co/packages/8.x/apt stable main"
+    state: present
+    update_cache: yes
+
+- name: Install Elasticsearch
+  ansible.builtin.apt:
+    name: elasticsearch
+    state: present
+
+- name: Configure Elasticsearch
+  ansible.builtin.template:
+    src: elasticsearch.yml.j2
+    dest: /etc/elasticsearch/elasticsearch.yml
+  notify: Restart Elasticsearch
+
+- name: Start and enable Elasticsearch
+  ansible.builtin.service:
+    name: elasticsearch
+    state: started
+    enabled: yes
+
+
+
+- name: Install Kibana
+  ansible.builtin.apt:
+    name: kibana
+    state: present
+
+- name: Configure Kibana
+  ansible.builtin.template:
+    src: kibana.yml.j2
+    dest: /etc/kibana/kibana.yml
+  notify: Restart Kibana
+
+- name: Start and enable Kibana
+  ansible.builtin.service:
+    name: kibana
+    state: started
+    enabled: yes
+
+- name: Wait for Kibana to be ready
+  ansible.builtin.wait_for:
+    port: 5601
+    host: 127.0.0.1
+    timeout: 300
+
+- name: Create Kibana dashboards staging directory
+  ansible.builtin.file:
+    path: /tmp/kibana_dashboards
+    state: directory
+
+- name: Copy Kibana Dashboards NDJSONs to server
+  ansible.builtin.copy:
+    src: kibana_dashboards/
+    dest: /tmp/kibana_dashboards/
+
+- name: Find all Kibana Dashboard NDJSON files
+  ansible.builtin.find:
+    paths: /tmp/kibana_dashboards
+    patterns: "*.ndjson"
+  register: kibana_ndjson_files
+
+- name: Import required Kibana Dashboards via API
+  ansible.builtin.command: >
+    curl -X POST "http://localhost:5601/api/saved_objects/_import?overwrite=true" -H "kbn-xsrf: true" --form "file=@{{ item.path }}"
+  loop: "{{ kibana_ndjson_files.files }}"
+  register: import_result
+  changed_when: '"\"success\":true" in import_result.stdout'
+
+- name: Install Logstash
+  ansible.builtin.apt:
+    name: logstash
+    state: present
+
+- name: Configure Logstash Pipeline
+  ansible.builtin.template:
+    src: logstash.conf.j2
+    dest: /etc/logstash/conf.d/logstash.conf
+  notify: Restart Logstash
+
+- name: Start and enable Logstash
+  ansible.builtin.service:
+    name: logstash
+    state: started
+    enabled: yes

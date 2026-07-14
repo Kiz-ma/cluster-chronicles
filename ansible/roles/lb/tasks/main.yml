@@ -1,0 +1,74 @@
+---
+- name: Install load balancer packages
+  ansible.builtin.apt:
+    name:
+      - haproxy
+      - uuid-runtime
+    state: present
+    update_cache: yes
+
+- name: Remove Nginx
+  ansible.builtin.apt:
+    name:
+      - nginx
+      - nginx-common
+      - nginx-full
+    state: absent
+    purge: yes
+    autoremove: yes
+
+- name: Deploy HAProxy configuration
+  ansible.builtin.copy:
+    src: /vagrant/configs/haproxy.cfg
+    dest: /etc/haproxy/haproxy.cfg
+    mode: '0644'
+  notify: Restart HAProxy
+
+- name: Allow HTTP traffic from anywhere
+  community.general.ufw:
+    rule: allow
+    port: '{{ item }}'
+  loop:
+    - '80'
+    - '8080'
+    - '8081'
+
+- name: Ensure devops user SSH key exists
+  community.crypto.openssh_keypair:
+    path: /home/devops/.ssh/id_ed25519
+    type: ed25519
+    owner: devops
+    group: devops
+  register: ssh_key
+
+- name: Copy devops public key to vagrant keys folder
+  ansible.builtin.copy:
+    src: /home/devops/.ssh/id_ed25519.pub
+    dest: /vagrant/keys/lb_key.pub
+    remote_src: yes
+    mode: '0644'
+
+- name: Copy devops private key to vagrant keys folder
+  ansible.builtin.copy:
+    src: /home/devops/.ssh/id_ed25519
+    dest: /vagrant/keys/lb_key
+    remote_src: yes
+    mode: '0600'
+
+- name: Add devops public key to its own authorized_keys
+  ansible.posix.authorized_key:
+    user: devops
+    state: present
+    key: "{{ lookup('file', '/vagrant/keys/lb_key.pub') }}"
+
+- name: Configure devops SSH client
+  ansible.builtin.copy:
+    dest: /home/devops/.ssh/config
+    owner: devops
+    group: devops
+    mode: '0600'
+    content: |
+      Host 192.168.56.*
+          StrictHostKeyChecking no
+          UserKnownHostsFile /dev/null
+

@@ -1,0 +1,5 @@
+# Always use LF for shell scripts so they run correctly in Linux VMs (Vagrant/VirtualBox on Windows)
+*.sh text eol=lf
+
+# Vagrantfile uses Ruby syntax but also runs in Linux context
+Vagrantfile text eol=lf

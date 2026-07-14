@@ -1,0 +1,7 @@
+/.vagrant
+*.log
+*.box
+/keys/
+app/backend/__pycache__/main.cpython-313.pyc
+JenkinsKey
+JenkinsKey.pub

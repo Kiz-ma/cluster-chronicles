@@ -1,0 +1,7 @@
+# In a real CI/CD pipeline, this file would be dynamically injected based on the environment
+# For example, you would have a `production.yml` and a `staging.yml` file.
+---
+logstash_host: "192.168.56.16"
+kibana_host: "192.168.56.16"
+elasticsearch_host: "192.168.56.16"
+monitoring_server_ip: "192.168.56.16"
