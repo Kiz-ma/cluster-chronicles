@@ -2,14 +2,9 @@ pipeline {
     agent any
 
     environment {
-        REGISTRY = "192.168.56.15:5000"
-        IMAGE_FRONTEND = "${REGISTRY}/infra-frontend"
-        IMAGE_BACKEND = "${REGISTRY}/infra-backend"
+        IMAGE_FRONTEND = "frontend"
+        IMAGE_BACKEND = "backend"
         TAG = "${env.BUILD_ID}"
-    }
-
-    parameters {
-        string(name: 'ROLLBACK_TAG', defaultValue: '', description: 'Provide a tag to rollback to (e.g. 15). Leave empty for normal deployment.')
     }
 
     triggers {
@@ -18,15 +13,8 @@ pipeline {
 
     stages {
         stage('Test & Lint') {
-            when { expression { params.ROLLBACK_TAG == '' } }
             parallel {
                 stage('Test Backend') {
-                    when {
-                        anyOf {
-                            changeset "**/app/backend/**"
-                            expression { currentBuild.getBuildCauses('hudson.model.Cause$UserIdCause') != null }
-                        }
-                    }
                     steps {
                         echo "Testing Backend (Flake8 Syntax & Bandit Security)..."
                         sh """
@@ -34,145 +22,75 @@ pipeline {
                         """
                     }
                 }
-                stage('Test VM Count') {
+            }
+        }
+
+        stage('Build Images') {
+            parallel {
+                stage('Build Frontend') {
                     steps {
-                        echo "Testing VM Configuration Match..."
+                        echo "Building Frontend Image..."
+                        sh "docker build -t ${IMAGE_FRONTEND}:${TAG} -t ${IMAGE_FRONTEND}:latest -f app/frontend/Dockerfile app/frontend"
+                    }
+                }
+                stage('Build Backend') {
+                    steps {
+                        echo "Building Backend Image..."
+                        sh "docker build -t ${IMAGE_BACKEND}:${TAG} -t ${IMAGE_BACKEND}:latest -f app/backend/Dockerfile app/backend"
+                    }
+                }
+            }
+        }
+
+        stage('Image Vulnerability Scanning') {
+            parallel {
+                stage('Scan Frontend') {
+                    steps {
+                        echo "Scanning Frontend Image with Trivy..."
+                        // Using Trivy docker image to scan the local image socket
                         sh """
-                        docker run --rm -v ${WORKSPACE}:/workspace -w /workspace/app/backend python:3.11-slim python test_cluster.py
+                        docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
+                            aquasec/trivy:latest image --severity HIGH,CRITICAL --exit-code 1 ${IMAGE_FRONTEND}:${TAG}
+                        """
+                    }
+                }
+                stage('Scan Backend') {
+                    steps {
+                        echo "Scanning Backend Image with Trivy..."
+                        sh """
+                        docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
+                            aquasec/trivy:latest image --severity HIGH,CRITICAL --exit-code 1 ${IMAGE_BACKEND}:${TAG}
                         """
                     }
                 }
             }
         }
 
-        stage('Build & Push Images') {
-            when { expression { params.ROLLBACK_TAG == '' } }
-            parallel {
-                stage('Build Frontend') {
-                    when {
-                        anyOf {
-                            changeset "**/app/frontend/**"
-                            expression { currentBuild.getBuildCauses('hudson.model.Cause$UserIdCause') != null }
-                        }
-                    }
-                    steps {
-                        echo "Building Frontend Image..."
-                        sh "docker build -t ${IMAGE_FRONTEND}:${TAG} -f app/frontend/Dockerfile app/frontend"
-                        sh "docker push ${IMAGE_FRONTEND}:${TAG}"
-                    }
-                }
-                stage('Build Backend') {
-                    when {
-                        anyOf {
-                            changeset "**/app/backend/**"
-                            expression { currentBuild.getBuildCauses('hudson.model.Cause$UserIdCause') != null }
-                        }
-                    }
-                    steps {
-                        echo "Building Backend Image..."
-                        sh "docker build -t ${IMAGE_BACKEND}:${TAG} -f app/backend/Dockerfile app/backend"
-                        sh "docker push ${IMAGE_BACKEND}:${TAG}"
-                    }
-                }
-            }
-        }
-
-        stage('Deploy / Rollback') {
-            parallel {
-                stage('Deploy Backend') {
-                    when {
-                        anyOf {
-                            expression { params.ROLLBACK_TAG != '' }
-                            changeset "**/app/backend/**"
-                            expression { currentBuild.getBuildCauses('hudson.model.Cause$UserIdCause') != null }
-                        }
-                    }
-                    steps {
-                        script {
-                            def deployTag = params.ROLLBACK_TAG == '' ? env.TAG : params.ROLLBACK_TAG
-                            echo "Deploying Backend Tag: ${deployTag}"
-                            sh """
-                            ssh -o StrictHostKeyChecking=no devops@192.168.56.13 '
-                                docker pull ${IMAGE_BACKEND}:${deployTag}
-                                docker stop backend-app || true
-                                docker rm backend-app || true
-                                docker run -d --name backend-app --network host --restart always -e SERVER_IP=192.168.56.13 ${IMAGE_BACKEND}:${deployTag}
-                            '
-                            """
-                        }
-                    }
-                }
-                stage('Deploy Web01') {
-                    when {
-                        anyOf {
-                            expression { params.ROLLBACK_TAG != '' }
-                            changeset "**/app/frontend/**"
-                            expression { currentBuild.getBuildCauses('hudson.model.Cause$UserIdCause') != null }
-                        }
-                    }
-                    steps {
-                        script {
-                            def deployTag = params.ROLLBACK_TAG == '' ? env.TAG : params.ROLLBACK_TAG
-                            echo "Deploying Web01 Tag: ${deployTag}"
-                            sh """
-                            ssh -o StrictHostKeyChecking=no devops@192.168.56.11 '
-                                docker pull ${IMAGE_FRONTEND}:${deployTag}
-                                docker stop frontend-app || true
-                                docker rm frontend-app || true
-                                docker run -d --name frontend-app -p 80:80 --restart always --hostname web01 -e SERVER_NAME=web01 ${IMAGE_FRONTEND}:${deployTag}
-                            '
-                            """
-                        }
-                    }
-                }
-                stage('Deploy Web02') {
-                    when {
-                        anyOf {
-                            expression { params.ROLLBACK_TAG != '' }
-                            changeset "**/app/frontend/**"
-                            expression { currentBuild.getBuildCauses('hudson.model.Cause$UserIdCause') != null }
-                        }
-                    }
-                    steps {
-                        script {
-                            def deployTag = params.ROLLBACK_TAG == '' ? env.TAG : params.ROLLBACK_TAG
-                            echo "Deploying Web02 Tag: ${deployTag}"
-                            sh """
-                            ssh -o StrictHostKeyChecking=no devops@192.168.56.12 '
-                                docker pull ${IMAGE_FRONTEND}:${deployTag}
-                                docker stop frontend-app || true
-                                docker rm frontend-app || true
-                                docker run -d --name frontend-app -p 80:80 --restart always --hostname web02 -e SERVER_NAME=web02 ${IMAGE_FRONTEND}:${deployTag}
-                            '
-                            """
-                        }
-                    }
-                }
-                stage('Deploy Monitoring Agents') {
-                    when {
-                        anyOf {
-                            changeset "**/ansible/roles/monitoring_logging/**"
-                            expression { currentBuild.getBuildCauses('hudson.model.Cause$UserIdCause') != null }
-                        }
-                    }
-                    steps {
-                        echo "Triggering Ansible to deploy/update monitoring agents (Node Exporter, Filebeat, cAdvisor)..."
-                        sh "echo 'ansible-playbook -i ansible/inventory/hosts ansible/site.yml --tags monitoring'"
-                    }
-                }
+        stage('Deploy to Kubernetes') {
+            steps {
+                echo "Applying Kubernetes Manifests..."
+                // Assuming Jenkins is running in cluster with jenkins-admin ServiceAccount
+                sh """
+                kubectl apply -f k8s/namespaces.yaml
+                kubectl apply -f k8s/app/
+                """
+                
+                // Trigger a rollout restart to ensure the new images are picked up
+                // (Since we are using local images with :latest or a specific tag, it's good to ensure pod recreation)
+                sh """
+                kubectl set image deployment/backend backend=${IMAGE_BACKEND}:${TAG} -n app
+                kubectl set image deployment/frontend frontend=${IMAGE_FRONTEND}:${TAG} -n app
+                """
             }
         }
     }
 
     post {
         success {
-            echo "Deployment of tag ${params.ROLLBACK_TAG == '' ? env.TAG : params.ROLLBACK_TAG} completed successfully!"
-            sh "curl -X POST -H 'Content-type: application/json' --data '{\"text\":\"Deployment of ${params.ROLLBACK_TAG == '' ? env.TAG : params.ROLLBACK_TAG} successful!\"}' https://discord.com/api/webhooks/1518648011587190926/TUgv2ZRCu_NzqDODJ1-js6_R52kqV5WFhhsFxY7jEsqTJ7fPyAn7pTVUIOYQ7Dv34pfZ/slack || true"
+            echo "Deployment completed successfully!"
         }
         failure {
-            echo "Deployment of tag ${params.ROLLBACK_TAG == '' ? env.TAG : params.ROLLBACK_TAG} failed!"
-            sh "curl -X POST -H 'Content-type: application/json' --data '{\"text\":\"Deployment of ${params.ROLLBACK_TAG == '' ? env.TAG : params.ROLLBACK_TAG} https://discord.com/api/webhooks/1518648011587190926/TUgv2ZRCu_NzqDODJ1-js6_R52kqV5WFhhsFxY7jEsqTJ7fPyAn7pTVUIOYQ7Dv34pfZ/slack || true"
+            echo "Deployment failed!"
         }
     }
 }
-

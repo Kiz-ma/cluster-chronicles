@@ -20,10 +20,11 @@ app_requests_total = Counter('app_requests_total', 'Total requests to the backen
 app_metrics_requests_total = Counter('app_metrics_requests_total', 'Total requests to the /metrics endpoint')
 
 import requests
+import os
 
-PROMETHEUS_URL = "http://192.168.56.16:9090/api/v1/query"
+PROMETHEUS_URL = os.environ.get("PROMETHEUS_URL", "http://prometheus-kube-prometheus-prometheus.monitoring.svc.cluster.local:9090/api/v1/query")
 
-def query_prometheus(query_str):
+def query_prometheus(query_str, label="instance", return_labels=False):
     try:
         response = requests.get(PROMETHEUS_URL, params={'query': query_str}, timeout=2)
         response.raise_for_status()
@@ -31,10 +32,15 @@ def query_prometheus(query_str):
         results = {}
         if data.get('status') == 'success':
             for result in data['data']['result']:
-                instance = result['metric'].get('instance', '')
-                ip = instance.split(':')[0]
-                value = float(result['value'][1])
-                results[ip] = value
+                key = result['metric'].get(label, '')
+                if label == 'instance' and not return_labels:
+                    key = key.split(':')[0]
+                
+                if return_labels:
+                    results[key] = result['metric']
+                else:
+                    value = float(result['value'][1])
+                    results[key] = value
         return results
     except Exception as e:
         logger.error(f"Failed to query Prometheus: {e}")
@@ -46,51 +52,86 @@ def read_root():
     logger.info("Root endpoint accessed", extra={"endpoint": "/"})
     return {"message": "VM Diagnostics Backend", "timestamp": datetime.now()}
 
+import time
+
+status_cache = {
+    "data": None,
+    "last_updated": 0
+}
+
 @app.get("/status")
 def get_status(request: Request):
     app_requests_total.inc()
     responding_web_server = request.headers.get("X-Responding-Web-Server", "Unknown")
     
-    cpu_query = '100 - (avg by (instance) (rate(node_cpu_seconds_total{mode="idle"}[1m])) * 100)'
-    mem_used_pct_query = '(1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)) * 100'
-    mem_total_bytes_query = 'node_memory_MemTotal_bytes'
+    current_time = time.time()
+    if status_cache["data"] and (current_time - status_cache["last_updated"] < 3.0):
+        cached_response = dict(status_cache["data"])
+        cached_response["responding_web_server"] = responding_web_server
+        return cached_response
     
-    cpu_data = query_prometheus(cpu_query)
-    mem_pct_data = query_prometheus(mem_used_pct_query)
-    mem_total_data = query_prometheus(mem_total_bytes_query)
+    pod_info_query = 'kube_pod_info{namespace="app"}'
+    cpu_query = 'sum by(pod)(rate(container_cpu_usage_seconds_total{namespace="app"}[1m])) * 100'
+    mem_used_query = 'sum by(pod)(container_memory_working_set_bytes{namespace="app"})'
+    mem_limit_query = 'sum by(pod)(kube_pod_container_resource_limits{resource="memory", namespace="app"})'
+    uptime_query = 'time() - kube_pod_start_time{namespace="app"}'
+    restarts_query = 'sum by(pod)(kube_pod_container_status_restarts_total{namespace="app"})'
     
-    cluster_metrics = [
-        {"name": "lb01", "ip": "192.168.56.10", "role": "Load Balancer", "cpu_count": 1},
-        {"name": "web01", "ip": "192.168.56.11", "role": "Web Server 1", "cpu_count": 1},
-        {"name": "web02", "ip": "192.168.56.12", "role": "Web Server 2", "cpu_count": 1},
-        {"name": "app01", "ip": "192.168.56.13", "role": "Application Server", "cpu_count": 1},
-        {"name": "db01", "ip": "192.168.56.14", "role": "Database Server", "cpu_count": 1},
-        {"name": "ci01", "ip": "192.168.56.15", "role": "CI Server", "cpu_count": 1},
-        {"name": "mon01", "ip": "192.168.56.16", "role": "Observability", "cpu_count": 2}
-    ]
+    pod_info_data = query_prometheus(pod_info_query, 'pod', return_labels=True)
+    cpu_data = query_prometheus(cpu_query, 'pod')
+    mem_used_data = query_prometheus(mem_used_query, 'pod')
+    mem_limit_data = query_prometheus(mem_limit_query, 'pod')
+    uptime_data = query_prometheus(uptime_query, 'pod')
+    restarts_data = query_prometheus(restarts_query, 'pod')
     
-    for node in cluster_metrics:
-        ip = node["ip"]
-        node["status"] = "online" if ip in cpu_data or ip in mem_total_data else "offline"
-        node["hostname"] = node["name"]
-        node["os_type"] = "Ubuntu 24.04"
-        node["uptime"] = 24
+    cluster_metrics = []
+    
+    for pod, labels in pod_info_data.items():
+        if not pod:
+            continue
+            
+        role = "Frontend Pod" if "frontend" in pod else "Backend Pod"
         
-        node["cpu_usage_percent"] = round(cpu_data.get(ip, 0.0), 1)
+        uptime_seconds = uptime_data.get(pod, 0)
+        uptime_hours = round(uptime_seconds / 3600, 1)
+        restarts = int(restarts_data.get(pod, 0))
         
-        mem_pct = mem_pct_data.get(ip, 0.0)
-        mem_total_gb = mem_total_data.get(ip, 0.0) / (1024**3)
+        node = {
+            "name": pod,
+            "ip": labels.get("pod_ip", "Unknown"),
+            "role": role,
+            "cpu_count": 1,
+            "status": "online",
+            "hostname": labels.get("node", "Unknown"),
+            "os_type": f"Linux (Restarts: {restarts})",
+            "uptime": uptime_hours
+        }
+        
+        node["cpu_usage_percent"] = round(cpu_data.get(pod, 0.0), 2)
+        
+        used_bytes = mem_used_data.get(pod, 0.0)
+        limit_bytes = mem_limit_data.get(pod, 256 * 1024 * 1024)
+        
+        mem_pct = (used_bytes / limit_bytes) * 100 if limit_bytes > 0 else 0
+        total_gb = limit_bytes / (1024**3)
+        used_gb = used_bytes / (1024**3)
         
         node["memory"] = {
-            "total_gb": round(mem_total_gb, 1),
+            "total_gb": round(total_gb, 2),
             "used_percent": round(mem_pct, 1),
-            "used_gb": round(mem_total_gb * (mem_pct / 100.0), 2)
+            "used_gb": round(used_gb, 3)
         }
+        cluster_metrics.append(node)
     
-    return {
+    response_data = {
         "responding_web_server": responding_web_server,
         "cluster": cluster_metrics
     }
+    
+    status_cache["data"] = response_data
+    status_cache["last_updated"] = current_time
+    
+    return response_data
 
 @app.get("/metrics")
 def get_metrics(request: Request):

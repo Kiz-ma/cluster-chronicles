@@ -1,0 +1,87 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: cluster-alerts
+  namespace: monitoring
+  labels:
+    release: prometheus
+spec:
+  groups:
+  - name: node-alerts
+    rules:
+    - alert: NodeCPUUsageHigh
+      expr: 100 - (avg by(instance) (rate(node_cpu_seconds_total{mode="idle"}[5m])) * 100) > 80
+      for: 5m
+      labels:
+        severity: warning
+      annotations:
+        summary: "Node CPU usage is high on {{ $labels.instance }}"
+    
+    - alert: NodeDiskSpaceLow
+      expr: (node_filesystem_avail_bytes{mountpoint="/"} / node_filesystem_size_bytes{mountpoint="/"}) * 100 < 20
+      for: 2m
+      labels:
+        severity: critical
+      annotations:
+        summary: "Node available disk space is below 20% on {{ $labels.instance }}"
+
+    - alert: NodeMemoryUsageHigh
+      expr: (1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)) * 100 > 90
+      for: 5m
+      labels:
+        severity: warning
+      annotations:
+        summary: "Node memory usage is high on {{ $labels.instance }}"
+
+  - name: pod-container-alerts
+    rules:
+    - alert: PodFrequentRestarts
+      expr: increase(kube_pod_container_status_restarts_total[15m]) > 3
+      labels:
+        severity: warning
+      annotations:
+        summary: "Pod {{ $labels.pod }} is restarting frequently"
+    
+    - alert: ContainerMemoryUsageHigh
+      expr: container_memory_usage_bytes{container!=""} / container_spec_memory_limit_bytes > 0.8
+      for: 2m
+      labels:
+        severity: warning
+      annotations:
+        summary: "Container {{ $labels.container }} in pod {{ $labels.pod }} memory usage > 80% of limit"
+
+    - alert: PodPendingState
+      expr: kube_pod_status_phase{phase="Pending"} == 1
+      for: 5m
+      labels:
+        severity: warning
+      annotations:
+        summary: "Pod {{ $labels.pod }} has been Pending for more than 5 minutes"
+
+  - name: cluster-api-alerts
+    rules:
+    - alert: APIServerUnreachable
+      expr: up{job="apiserver"} == 0
+      for: 1m
+      labels:
+        severity: critical
+      annotations:
+        summary: "Kubernetes API server is unreachable"
+
+  - name: logging-alerts
+    rules:
+    - alert: ElasticsearchClusterStatusRedYellow
+      expr: elasticsearch_cluster_health_status{color=~"red|yellow"} == 1
+      for: 2m
+      labels:
+        severity: warning
+      annotations:
+        summary: "Elasticsearch cluster health is yellow or red"
+    
+    - alert: FluentdLogCollectionErrors
+      expr: rate(fluentd_output_status_retry_count[5m]) > 0
+      for: 2m
+      labels:
+        severity: warning
+      annotations:
+        summary: "Fluentd is experiencing log collection/forwarding errors"
