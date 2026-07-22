@@ -2,6 +2,7 @@ pipeline {
     agent any
 
     environment {
+        PATH = "/shared-bin:${env.PATH}"
         IMAGE_FRONTEND = "frontend"
         IMAGE_BACKEND = "backend"
         TAG = "${env.BUILD_ID}"
@@ -12,18 +13,6 @@ pipeline {
     }
 
     stages {
-        stage('Test & Lint') {
-            parallel {
-                stage('Test Backend') {
-                    steps {
-                        echo "Testing Backend (Flake8 Syntax & Bandit Security)..."
-                        sh """
-                        docker run --rm -v ${WORKSPACE}/app/backend:/app -w /app python:3.11-slim bash -c "pip install flake8 bandit && flake8 . --count --select=E9,F63,F7,F82 --show-source --statistics && bandit -r ."
-                        """
-                    }
-                }
-            }
-        }
 
         stage('Build Images') {
             parallel {

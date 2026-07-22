@@ -63,10 +63,30 @@ spec:
     spec:
       serviceAccountName: jenkins-admin
       securityContext:
-        fsGroup: 1000
+        runAsUser: 0
+      initContainers:
+      - name: download-tools
+        image: alpine:latest
+        command: ["sh", "-c"]
+        args:
+          - |
+            apk add --no-cache curl &&
+            curl -LO "https://dl.k8s.io/release/$(curl -L -s https://dl.k8s.io/release/stable.txt)/bin/linux/amd64/kubectl" &&
+            chmod +x kubectl &&
+            mv kubectl /shared-bin/ &&
+            curl -fsSLO https://download.docker.com/linux/static/stable/x86_64/docker-24.0.9.tgz &&
+            tar xzvf docker-24.0.9.tgz &&
+            mv docker/docker /shared-bin/ &&
+            chmod +x /shared-bin/docker
+        volumeMounts:
+        - name: shared-bin
+          mountPath: /shared-bin
       containers:
       - name: jenkins
         image: jenkins/jenkins:lts
+        env:
+        - name: PATH
+          value: "/shared-bin:/opt/java/openjdk/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
         ports:
         - containerPort: 8080
           name: web
@@ -75,6 +95,16 @@ spec:
         volumeMounts:
         - name: jenkins-home
           mountPath: /var/jenkins_home
+        - name: docker-sock
+          mountPath: /var/run/docker.sock
+        - name: shared-bin
+          mountPath: /shared-bin
+      volumes:
+      - name: docker-sock
+        hostPath:
+          path: /var/run/docker.sock
+      - name: shared-bin
+        emptyDir: {}
   volumeClaimTemplates:
   - metadata:
       name: jenkins-home
