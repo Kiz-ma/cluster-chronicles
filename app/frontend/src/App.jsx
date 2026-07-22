@@ -80,7 +80,7 @@ function App() {
           <p>
             Real-Time Multi-VM Cluster Diagnostics & Round-Robin Load Balancer
           </p>
-          <p style={{ color: "blue" }}>Cool epic test 4</p>
+          <p style={{ color: "blue" }}>Cool epic test 5</p>
         </div>
         <div className="status-tag" style={{ background: statusBg, color: statusColor, display: "flex", alignItems: "center", gap: "0.5rem" }}>
           <span style={{ width: "8px", height: "8px", borderRadius: "50%", background: dotBg, display: "inline-block" }}></span>
