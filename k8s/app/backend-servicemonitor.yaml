@@ -5,6 +5,7 @@ metadata:
   namespace: app
   labels:
     app: backend
+    release: prometheus
 spec:
   selector:
     matchLabels:
