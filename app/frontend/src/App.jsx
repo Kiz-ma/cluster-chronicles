@@ -5,6 +5,7 @@ function App() {
   const [respondingServer, setRespondingServer] = useState("Unknown");
   const [loading, setLoading] = useState(true);
   const [errorCount, setErrorCount] = useState(0);
+  const [simulationStatus, setSimulationStatus] = useState({});
 
   const fetchMetrics = () => {
     fetch("/api/status")
@@ -38,6 +39,29 @@ function App() {
     }, 3000);
     return () => clearInterval(interval);
   }, []);
+
+  const triggerSimulation = async (scenario, action) => {
+    setSimulationStatus(prev => ({ ...prev, [scenario]: "loading" }));
+    try {
+      const response = await fetch(`/api/simulate/${scenario}?action=${action}`, { method: 'POST' });
+      if (!response.ok) throw new Error("Failed to trigger simulation");
+      setSimulationStatus(prev => ({ ...prev, [scenario]: action === 'start' ? "running" : "stopped" }));
+    } catch (err) {
+      console.error(err);
+      setSimulationStatus(prev => ({ ...prev, [scenario]: "error" }));
+    }
+  };
+
+  const alertScenarios = [
+    { id: "cpu-stress", name: "Node CPU > 80%", desc: "Spawns a stress-ng job to max out CPU." },
+    { id: "mem-stress", name: "Node Memory > 90%", desc: "Spawns a stress-ng job to consume memory." },
+    { id: "disk-stress", name: "Node Disk < 20%", desc: "Creates a 10GB file on the host node." },
+    { id: "pod-restart", name: "Pod CrashLoop", desc: "Deploys a pod that continuously crashes." },
+    { id: "container-memory-limit", name: "OOMKilled Pod", desc: "Deploys a pod exceeding its memory limit." },
+    { id: "pod-pending", name: "Pending Pod", desc: "Deploys a pod with impossible CPU requests." },
+    { id: "es-yellow", name: "ES Cluster Yellow", desc: "Scales down the Elasticsearch statefulset temporarily." },
+    { id: "generate-errors", name: "Generate App Errors", desc: "Injects application exception logs into Kibana." }
+  ];
 
   if (loading) {
     return (
@@ -185,6 +209,46 @@ function App() {
             )}
           </section>
         ))}
+
+        {/* Alert Simulation Panel */}
+        <section className="card col-12" style={{ marginTop: "1rem" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <h3 style={{ color: "#dc2626" }}>Alert Simulation Panel</h3>
+          </div>
+          <p style={{ color: "#666", fontSize: "0.95rem", margin: "0.5rem 0 1.5rem 0" }}>
+            Trigger real cluster incidents to test Prometheus and Kibana alerts. 
+            <strong> Note:</strong> The "API server unreachable" alert must be triggered manually via terminal (`minikube ssh "sudo systemctl stop kubelet"`).
+          </p>
+
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: "1rem" }}>
+            {alertScenarios.map(scen => (
+              <div key={scen.id} style={{ padding: "1rem", border: "1px solid #fee2e2", borderRadius: "8px", background: "#fef2f2" }}>
+                <h4 style={{ margin: "0 0 0.5rem 0", color: "#991b1b" }}>{scen.name}</h4>
+                <p style={{ fontSize: "0.85rem", color: "#7f1d1d", margin: "0 0 1rem 0" }}>{scen.desc}</p>
+                <div style={{ display: "flex", gap: "0.5rem" }}>
+                  <button 
+                    onClick={() => triggerSimulation(scen.id, "start")}
+                    disabled={simulationStatus[scen.id] === "loading"}
+                    style={{ background: "#dc2626", color: "white", padding: "0.4rem 0.8rem", border: "none", borderRadius: "4px", cursor: "pointer", fontSize: "0.85rem", flex: 1 }}
+                  >
+                    {simulationStatus[scen.id] === "loading" ? "..." : "Trigger"}
+                  </button>
+                  <button 
+                    onClick={() => triggerSimulation(scen.id, "stop")}
+                    disabled={simulationStatus[scen.id] === "loading"}
+                    style={{ background: "#f87171", color: "white", padding: "0.4rem 0.8rem", border: "none", borderRadius: "4px", cursor: "pointer", fontSize: "0.85rem", flex: 1 }}
+                  >
+                    Cleanup
+                  </button>
+                </div>
+                {simulationStatus[scen.id] === "running" && <div style={{ marginTop: "0.5rem", fontSize: "0.8rem", color: "#b91c1c" }}>✓ Simulation Running</div>}
+                {simulationStatus[scen.id] === "stopped" && <div style={{ marginTop: "0.5rem", fontSize: "0.8rem", color: "#059669" }}>✓ Cleanup Complete</div>}
+                {simulationStatus[scen.id] === "error" && <div style={{ marginTop: "0.5rem", fontSize: "0.8rem", color: "red" }}>✖ Action Failed</div>}
+              </div>
+            ))}
+          </div>
+        </section>
+
       </main>
     </div>
   );

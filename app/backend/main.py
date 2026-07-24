@@ -15,6 +15,9 @@ logger.addHandler(handler)
 
 app = FastAPI()
 
+from simulator import router as simulator_router
+app.include_router(simulator_router)
+
 # Custom Prometheus Metrics
 app_requests_total = Counter('app_requests_total', 'Total requests to the backend')
 app_metrics_requests_total = Counter('app_metrics_requests_total', 'Total requests to the /metrics endpoint')
