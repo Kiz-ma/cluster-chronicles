@@ -18,7 +18,7 @@ spec:
         summary: "Node CPU usage is high on {{ $labels.instance }}"
     
     - alert: NodeDiskSpaceLow
-      expr: (node_filesystem_avail_bytes{mountpoint="/"} / node_filesystem_size_bytes{mountpoint="/"}) * 100 < 20
+      expr: (node_filesystem_avail_bytes{mountpoint="/var/lib/kubelet"} / node_filesystem_size_bytes{mountpoint="/var/lib/kubelet"}) * 100 < 20
       for: 2m
       labels:
         severity: critical
@@ -43,7 +43,7 @@ spec:
         summary: "Pod {{ $labels.pod }} is restarting frequently"
     
     - alert: ContainerMemoryUsageHigh
-      expr: container_memory_usage_bytes{container!=""} / container_spec_memory_limit_bytes > 0.8
+      expr: sum by (namespace, pod) (container_memory_working_set_bytes{pod!=""}) / sum by (namespace, pod) (kube_pod_container_resource_limits{resource="memory"}) > 0.8
       for: 2m
       labels:
         severity: warning

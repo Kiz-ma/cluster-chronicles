@@ -3,7 +3,6 @@ grafana:
   persistence:
     enabled: true
     size: 5Gi
-  adminPassword: "admin"
   ingress:
     enabled: true
     hosts:
@@ -21,3 +20,20 @@ prometheus:
           resources:
             requests:
               storage: 10Gi
+
+kubeEtcd:
+  enabled: false
+kubeControllerManager:
+  enabled: false
+kubeScheduler:
+  enabled: false
+kubeProxy:
+  enabled: false
+
+defaultRules:
+  rules:
+    etcd: false
+    kubeControllerManager: false
+    kubeScheduler: false
+    kubeProxy: false
+    general: false

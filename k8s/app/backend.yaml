@@ -10,7 +10,7 @@ metadata:
   name: backend-simulator-role
 rules:
 - apiGroups: ["", "apps", "batch"]
-  resources: ["pods", "deployments", "jobs", "statefulsets", "configmaps", "daemonsets"]
+  resources: ["pods", "deployments", "jobs", "statefulsets", "configmaps", "daemonsets", "statefulsets/scale", "secrets"]
   verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1

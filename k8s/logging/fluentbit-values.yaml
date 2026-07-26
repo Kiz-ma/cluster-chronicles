@@ -16,6 +16,6 @@ config:
         HTTP_Passwd ${ELASTIC_PASSWORD}
         Logstash_Format On
         Suppress_Type_Name On
-        Retry_Limit False
+        Retry_Limit 2
         tls On
         tls.verify Off

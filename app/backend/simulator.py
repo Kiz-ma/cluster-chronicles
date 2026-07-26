@@ -34,8 +34,7 @@ def simulate(scenario: str, action: str = "start"):
                     name="stress",
                     image="polinux/stress",
                     command=["stress"],
-                    args=["--cpu", "8", "--timeout", "360s"],
-                    resources=client.V1ResourceRequirements(requests={"cpu": "2000m"})
+                    args=["--cpu", "64", "--timeout", "900s"]
                 )
                 template = client.V1PodTemplateSpec(
                     metadata=client.V1ObjectMeta(labels={"sim": "cpu-stress"}),
@@ -52,12 +51,23 @@ def simulate(scenario: str, action: str = "start"):
         elif scenario == "mem-stress":
             job_name = "sim-mem-stress"
             if action == "start":
+                py_script = (
+                    "import time\n"
+                    "with open('/proc/meminfo') as f:\n"
+                    "    lines = f.readlines()\n"
+                    "mem_total = int([l for l in lines if 'MemTotal' in l][0].split()[1]) * 1024\n"
+                    "mem_avail = int([l for l in lines if 'MemAvailable' in l][0].split()[1]) * 1024\n"
+                    "target = mem_avail - (mem_total * 0.05)\n"
+                    "if target > 0:\n"
+                    "    b = bytearray(int(target))\n"
+                    "    print('Allocated', int(target))\n"
+                    "time.sleep(900)\n"
+                )
                 container = client.V1Container(
                     name="stress",
-                    image="polinux/stress",
-                    command=["stress"],
-                    args=["--vm", "2", "--vm-bytes", "4G", "--timeout", "360s"],
-                    resources=client.V1ResourceRequirements(requests={"memory": "4000Mi"})
+                    image="python:3.9-alpine",
+                    command=["python", "-c"],
+                    args=[py_script]
                 )
                 template = client.V1PodTemplateSpec(
                     metadata=client.V1ObjectMeta(labels={"sim": "mem-stress"}),
@@ -79,14 +89,24 @@ def simulate(scenario: str, action: str = "start"):
                     name="filler",
                     image="alpine",
                     command=["/bin/sh", "-c"],
-                    args=["echo 'Starting disk fill...' && fallocate -l 10G /host/tmp/stress_disk.img && sleep 3600"],
+                    args=[
+                        "avail_mb=$(df -m /host | awk 'NR==2 {print $4}'); "
+                        "total_mb=$(df -m /host | awk 'NR==2 {print $2}'); "
+                        "target_avail_mb=$((total_mb * 15 / 100)); "
+                        "fill_mb=$((avail_mb - target_avail_mb)); "
+                        "if [ \"$fill_mb\" -gt 0 ]; then "
+                        "  echo \"Filling $fill_mb MB\"; "
+                        "  fallocate -l ${fill_mb}M /host/stress_disk.img; "
+                        "fi; "
+                        "sleep 3600"
+                    ],
                     volume_mounts=[client.V1VolumeMount(name="host-root", mount_path="/host")]
                 )
                 template = client.V1PodTemplateSpec(
                     metadata=client.V1ObjectMeta(labels={"sim": "disk-stress"}),
                     spec=client.V1PodSpec(
                         containers=[container],
-                        volumes=[client.V1Volume(name="host-root", host_path=client.V1HostPathVolumeSource(path="/"))]
+                        volumes=[client.V1Volume(name="host-root", host_path=client.V1HostPathVolumeSource(path="/var/lib/kubelet"))]
                     )
                 )
                 ds = client.V1DaemonSet(
@@ -101,13 +121,13 @@ def simulate(scenario: str, action: str = "start"):
                 k8s_apps.delete_namespaced_daemon_set(name=ds_name, namespace="app", propagation_policy="Background")
                 # Also delete the file via a cleanup job
                 container = client.V1Container(
-                    name="cleanup", image="alpine", command=["rm", "-f", "/host/tmp/stress_disk.img"],
+                    name="cleanup", image="alpine", command=["rm", "-f", "/host/stress_disk.img"],
                     volume_mounts=[client.V1VolumeMount(name="host-root", mount_path="/host")]
                 )
                 job = client.V1Job(
                     metadata=client.V1ObjectMeta(name=f"sim-disk-cleanup-{random_string()}"),
                     spec=client.V1JobSpec(template=client.V1PodTemplateSpec(
-                        spec=client.V1PodSpec(restart_policy="Never", containers=[container], volumes=[client.V1Volume(name="host-root", host_path=client.V1HostPathVolumeSource(path="/"))])
+                        spec=client.V1PodSpec(restart_policy="Never", containers=[container], volumes=[client.V1Volume(name="host-root", host_path=client.V1HostPathVolumeSource(path="/var/lib/kubelet"))])
                     ), backoff_limit=0)
                 )
                 k8s_batch.create_namespaced_job(namespace="app", body=job)
@@ -133,8 +153,13 @@ def simulate(scenario: str, action: str = "start"):
         elif scenario == "container-memory-limit":
             dep_name = "sim-oom-pod"
             if action == "start":
+                py_script = (
+                    "import time\n"
+                    "b = bytearray(480 * 1024 * 1024)\n"
+                    "time.sleep(3600)\n"
+                )
                 container = client.V1Container(
-                    name="oomer", image="polinux/stress", command=["stress"], args=["--vm", "1", "--vm-bytes", "450M", "--timeout", "360s"],
+                    name="oomer", image="python:3.9-alpine", command=["python", "-c"], args=[py_script],
                     resources=client.V1ResourceRequirements(limits={"memory": "512Mi"}, requests={"memory": "256Mi"})
                 )
                 template = client.V1PodTemplateSpec(
@@ -169,18 +194,18 @@ def simulate(scenario: str, action: str = "start"):
                 k8s_apps.delete_namespaced_deployment(name=dep_name, namespace="app", propagation_policy="Background")
 
         elif scenario == "es-yellow":
-            # Elasticsearch StatefulSet runs in 'logging' namespace usually.
-            # However we'll do this safely.
-            if action == "start":
-                try:
-                    k8s_apps.patch_namespaced_stateful_set_scale(name="elasticsearch-master", namespace="logging", body=[{"op": "replace", "path": "/spec/replicas", "value": 2}])
-                except Exception as ex:
-                    logger.error(f"es-yellow error: {ex}")
-            elif action == "stop":
-                try:
-                    k8s_apps.patch_namespaced_stateful_set_scale(name="elasticsearch-master", namespace="logging", body=[{"op": "replace", "path": "/spec/replicas", "value": 3}])
-                except:
-                    pass
+            import requests, base64
+            try:
+                secret = k8s_core.read_namespaced_secret("elasticsearch-master-credentials", "logging")
+                pw = base64.b64decode(secret.data["password"]).decode("utf-8")
+                es_url = "https://elasticsearch-master.logging.svc.cluster.local:9200/dummy-yellow-index"
+                auth = ("elastic", pw)
+                if action == "start":
+                    requests.put(es_url, json={"settings": {"index": {"number_of_replicas": 5}}}, auth=auth, verify=False, timeout=10)
+                elif action == "stop":
+                    requests.delete(es_url, auth=auth, verify=False, timeout=10)
+            except Exception as ex:
+                logger.error(f"es-yellow error: {ex}")
 
         elif scenario == "generate-errors":
             # Blast out 15 error logs
