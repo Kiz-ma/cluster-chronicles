@@ -132,3 +132,4 @@ kubectl port-forward svc/kibana-kibana -n logging 5601:5601
 
 *   `Jenkinsfile`: The CI/CD pipeline definition for building and deploying to Kubernetes.
 *   `scripts/Verify-Cluster.ps1`: Automated health-check script for the core infrastructure.
+
