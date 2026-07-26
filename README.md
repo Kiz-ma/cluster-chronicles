@@ -130,14 +130,5 @@ kubectl port-forward svc/kibana-kibana -n logging 5601:5601
 
 ## Project Resources
 
-*   `EXPLANATIONS.md`: Theoretical answers covering Kubernetes concepts.
-*   `TESTING.md`: A step-by-step guide for verifying the cluster.
 *   `Jenkinsfile`: The CI/CD pipeline definition for building and deploying to Kubernetes.
 *   `scripts/Verify-Cluster.ps1`: Automated health-check script for the core infrastructure.
-
-## Testing Guide
-
-*Please refer to [TESTING.md](./TESTING.md) for step-by-step methods to test and verify all functional and software requirements, including deployments, networking, PVs, CI/CD, monitoring, logging, and alerting scenarios.*
-
----
-*Migration successfully completed!*
