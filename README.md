@@ -56,10 +56,11 @@ Deploy EFK Stack (Elasticsearch, Fluent-bit, Kibana):
 helm repo add fluent https://fluent.github.io/helm-charts
 helm repo update
 
-# Install the EFK stack using the provided values file
+# Install the EFK stack and Elasticsearch Prometheus Exporter
 helm install elasticsearch elastic/elasticsearch -n logging -f k8s/logging/elasticsearch-values.yaml
 helm install kibana elastic/kibana -n logging -f k8s/logging/kibana-values.yaml
 helm install fluent-bit fluent/fluent-bit -n logging -f k8s/logging/fluentbit-values.yaml
+helm install elasticsearch-exporter prometheus-community/prometheus-elasticsearch-exporter -n logging -f k8s/monitoring/elasticsearch-exporter-values.yaml
 
 # Apply the ConfigMap and Job to automatically setup functional Kibana Dashboards
 kubectl apply -f k8s/logging/kibana-dashboards-cm.yaml

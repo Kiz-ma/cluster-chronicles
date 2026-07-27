@@ -67,6 +67,13 @@ spec:
     name: frontend
   minReplicas: 2
   maxReplicas: 5
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 15
+      policies:
+      - type: Percent
+        value: 100
+        periodSeconds: 15
   metrics:
   - type: Resource
     resource:

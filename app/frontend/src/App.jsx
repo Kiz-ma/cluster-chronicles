@@ -59,7 +59,7 @@ function App() {
     { id: "pod-restart", name: "Pod CrashLoop", desc: "Deploys a pod that continuously crashes." },
     { id: "container-memory-limit", name: "OOMKilled Pod", desc: "Deploys a pod exceeding its memory limit." },
     { id: "pod-pending", name: "Pending Pod", desc: "Deploys a pod with impossible CPU requests." },
-    { id: "es-yellow", name: "ES Cluster Yellow", desc: "Scales down the Elasticsearch statefulset temporarily." },
+    { id: "es-yellow", name: "ES Cluster Yellow", desc: "Creates a high-replica index to trigger YELLOW state." },
     { id: "generate-errors", name: "Generate App Errors", desc: "Injects application exception logs into Kibana." }
   ];
 

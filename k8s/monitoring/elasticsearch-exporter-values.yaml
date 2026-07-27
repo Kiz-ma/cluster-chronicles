@@ -1,0 +1,17 @@
+es:
+  uri: https://elastic:$(ES_PASSWORD)@elasticsearch-master:9200
+  sslSkipVerify: true
+  all: true
+  indices: true
+  shards: true
+
+extraEnvSecrets:
+  ES_PASSWORD:
+    secret: elasticsearch-master-credentials
+    key: password
+
+serviceMonitor:
+  enabled: true
+  namespace: logging
+  labels:
+    release: prometheus
